@@ -906,6 +906,15 @@ std::string ModelManager::resolve_model_path(const ModelInfo& info, const std::s
         return checkpoint;
     }
 
+    // Backward compatibility: if a checkpoint is already an absolute path,
+    // use it directly even when legacy metadata omitted source="local_path".
+    if (!checkpoint.empty()) {
+        fs::path checkpoint_path = path_from_utf8(checkpoint);
+        if (checkpoint_path.is_absolute()) {
+            return checkpoint;
+        }
+    }
+
     std::string hf_cache = get_hf_cache_dir();
 
     // Local uploads: checkpoint is relative path from HF cache
@@ -913,6 +922,18 @@ std::string ModelManager::resolve_model_path(const ModelInfo& info, const std::s
         std::string normalized = checkpoint;
         std::replace(normalized.begin(), normalized.end(), '\\', '/');
         return hf_cache + "/" + normalized;
+    }
+
+    // Backward compatibility for legacy user.* entries that were saved before
+    // source="local_upload" existed. If checkpoint looks like a relative path
+    // under the HF cache and exists there, resolve it directly.
+    if (is_user_model_name(info.model_name) && info.source.empty() && !checkpoint.empty()) {
+        std::string normalized = checkpoint;
+        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+        std::string legacy_candidate = hf_cache + "/" + normalized;
+        if (safe_exists(path_from_utf8(legacy_candidate))) {
+            return legacy_candidate;
+        }
     }
 
     // For now, NPU cache is handled directly in whisper.cpp
@@ -1061,6 +1082,8 @@ std::string ModelManager::resolve_model_path(const ModelInfo& info, const std::s
             // Get relative path from model cache path
             std::string relative_path = path_to_utf8(
                 path_from_utf8(filepath).lexically_relative(model_cache_path_fs));
+            // Normalize Windows separators so folder-variant matching works cross-platform.
+            std::replace(relative_path.begin(), relative_path.end(), '\\', '/');
             std::string relative_lower = relative_path;
             std::transform(relative_lower.begin(), relative_lower.end(), relative_lower.begin(), ::tolower);
 
@@ -1589,6 +1612,11 @@ void ModelManager::update_model_in_cache(const std::string& model_name, bool dow
                 return;
             }
             populate_static_max_context_window(it->second);
+            // Keep downloaded state consistent with resolved artifact availability.
+            if (it->second.recipe != "flm" && it->second.recipe != "collection") {
+                it->second.downloaded = !it->second.resolved_path().empty() &&
+                                        safe_exists(path_from_utf8(it->second.resolved_path()));
+            }
             LOG(INFO, "ModelManager") << "Updated '" << model_name
                       << "' downloaded=" << downloaded
                       << ", resolved_path=" << it->second.resolved_path() << std::endl;
