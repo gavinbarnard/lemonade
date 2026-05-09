@@ -10,6 +10,7 @@
 #include "lemon/system_info.h"
 #include <iostream>
 #include <filesystem>
+#include <sstream>
 #include <lemon/utils/aixlog.hpp>
 #include <cstdlib>
 #include <set>
@@ -127,6 +128,46 @@ static std::string trim_to_major_minor(const std::string& version) {
         return trimmed.substr(0, second_dot);
     }
     return trimmed;
+}
+
+static std::string quote_for_log(const std::string& token) {
+    if (token.empty()) {
+        return "\"\"";
+    }
+
+    bool needs_quotes = false;
+    for (char c : token) {
+        if (c == ' ' || c == '\t' || c == '"') {
+            needs_quotes = true;
+            break;
+        }
+    }
+
+    if (!needs_quotes) {
+        return token;
+    }
+
+    std::string out;
+    out.reserve(token.size() + 2);
+    out.push_back('"');
+    for (char c : token) {
+        if (c == '"') {
+            out.push_back('\\');
+        }
+        out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
+
+static std::string build_command_for_log(const std::string& executable,
+                                         const std::vector<std::string>& args) {
+    std::ostringstream oss;
+    oss << quote_for_log(executable);
+    for (const auto& arg : args) {
+        oss << ' ' << quote_for_log(arg);
+    }
+    return oss.str();
 }
 
 static std::string get_therock_version() {
@@ -464,6 +505,23 @@ void LlamaCppServer::load(const std::string& model_name,
         LOG(DEBUG, "LlamaCpp") << "Parent HOME unset; setting child HOME=" << fallback_home << std::endl;
     }
 #endif
+
+    // DEBUG-only command introspection to make wrapper launch issues diagnosable.
+    LOG(DEBUG, "LlamaCpp") << "Launch command: "
+                            << build_command_for_log(executable, args)
+                            << std::endl;
+    for (size_t i = 0; i < args.size(); ++i) {
+        LOG(DEBUG, "LlamaCpp") << "argv[" << (i + 1) << "]="
+                                << quote_for_log(args[i]) << std::endl;
+    }
+    if (env_vars.empty()) {
+        LOG(DEBUG, "LlamaCpp") << "Launch env overrides: (none)" << std::endl;
+    } else {
+        for (const auto& env : env_vars) {
+            LOG(DEBUG, "LlamaCpp") << "env[" << env.first << "]="
+                                    << env.second << std::endl;
+        }
+    }
 
     // Start process (inherit output if debug logging enabled, filter health check spam)
     // Keep llama-server output visible at info log level.
