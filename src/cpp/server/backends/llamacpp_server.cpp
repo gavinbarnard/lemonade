@@ -250,6 +250,13 @@ void LlamaCppServer::load(const std::string& model_name,
     // sources the weights itself via -hf; those models may not have local files.
     std::string gguf_path = model_info.resolved_path();
     if (gguf_path.empty() && !model_info.hf_load) {
+        LOG(ERROR, "LlamaCpp")
+            << "GGUF resolution failed before launch. "
+            << "model=" << model_name
+            << ", checkpoint=" << model_info.checkpoint()
+            << ", source=" << (model_info.source.empty() ? "(none)" : model_info.source)
+            << ", resolved_path=(empty)"
+            << std::endl;
         throw std::runtime_error("GGUF file not found for checkpoint: " + model_info.checkpoint());
     }
 

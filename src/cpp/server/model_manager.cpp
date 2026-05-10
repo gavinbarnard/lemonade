@@ -1056,6 +1056,7 @@ std::string ModelManager::resolve_model_path(const ModelInfo& info, const std::s
 
         // Case 4: Folder-based sharding (files in variant/ folder)
         std::string folder_prefix_lower = variant_lower + "/";
+        std::vector<std::string> case4_relative_samples;
 
         for (const auto& filepath : all_gguf_files) {
             // Get relative path from model cache path
@@ -1064,10 +1065,34 @@ std::string ModelManager::resolve_model_path(const ModelInfo& info, const std::s
             std::string relative_lower = relative_path;
             std::transform(relative_lower.begin(), relative_lower.end(), relative_lower.begin(), ::tolower);
 
+            if (case4_relative_samples.size() < 3) {
+                case4_relative_samples.push_back(relative_path);
+            }
+
             if (relative_lower.find(folder_prefix_lower) != std::string::npos) {
                 return filepath;
             }
         }
+
+        std::ostringstream case4_message;
+        case4_message << "GGUF folder-variant resolution failed"
+                      << ", model=" << info.model_name
+                      << ", checkpoint=" << checkpoint
+                      << ", variant=" << variant
+                      << ", expected_folder_prefix=" << folder_prefix_lower
+                      << ", scanned_gguf_count=" << all_gguf_files.size()
+                      << ", sample_relative_paths=";
+        if (case4_relative_samples.empty()) {
+            case4_message << "(none)";
+        } else {
+            for (size_t i = 0; i < case4_relative_samples.size(); ++i) {
+                if (i > 0) {
+                    case4_message << " | ";
+                }
+                case4_message << case4_relative_samples[i];
+            }
+        }
+        LOG(WARNING, "ModelManager") << case4_message.str() << std::endl;
 
         // No match found for the requested GGUF variant. Do not fall back to
         // another quantization in the same Hugging Face repo; otherwise a
