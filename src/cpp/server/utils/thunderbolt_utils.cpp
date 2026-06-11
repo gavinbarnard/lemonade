@@ -38,137 +38,37 @@ std::string get_interface_name(int index) {
     return "tb" + std::to_string(index);
 }
 
-/// Parse /30 subnet from interface configuration.
-/// Returns {local_ip, remote_ip} or empty vector on failure.
-static std::array<std::string, 2> parse_thunderbolt_subnet(const std::string& interface_name) {
-    std::array<std::string, 2> result = {"", ""};
-
-#ifdef _WIN32
-    // Windows implementation using GetAdaptersAddresses
-    ULONG bufLen = 15000;
-    PIP_ADAPTER_ADDRESSES adapters = nullptr;
-    ULONG ret = 0;
-
-    do {
-        adapters = (PIP_ADAPTER_ADDRESSES)malloc(bufLen);
-        if (!adapters) return result;
-        ret = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_PREFIX, nullptr, adapters, &bufLen);
-        if (ret == ERROR_BUFFER_OVERFLOW) {
-            free(adapters);
-            adapters = nullptr;
-        }
-    } while (ret == ERROR_BUFFER_OVERFLOW);
-
-    if (ret != NO_ERROR) {
-        if (adapters) free(adapters);
-        return result;
+/// Calculate partner IP in a /30 subnet given an interface IP.
+/// Returns partner IP or empty string if invalid host address (.0 or .3).
+static std::string calculate_partner_ip(uint32_t ip_addr) {
+    // For /30 subnet, extract network and host portions
+    uint32_t mask = (~0U << (32 - 30));  // /30 mask = 0xFFFFFFFC
+    uint32_t network = ip_addr & mask;
+    uint32_t host_addr = ip_addr & 0x03;  // Last 2 bits
+    
+    // Valid host addresses are .1 and .2 in each /30 subnet
+    // .0 is network, .3 is broadcast
+    if (host_addr == 0x00 || host_addr == 0x03) {
+        return "";
     }
-
-    for (auto adapter = adapters; adapter != nullptr; adapter = adapter->Next) {
-        if (adapter->OperStatus != IfOperStatusUp) continue;
-        
-        std::string adapter_name = std::string(adapter->AdapterName);
-        
-        // Try to match interface name from friendly name or adapter name
-        std::wstring wFriendlyName = adapter->FriendlyName;
-        std::string friendlyName(wFriendlyName.begin(), wFriendlyName.end());
-        
-        bool matches = (adapter_name.find("tb") != std::string::npos || 
-                       friendlyName.find("Thunderbolt") != std::string::npos);
-        
-        if (!matches && !is_thunderbolt_interface(adapter_name)) continue;
-
-        for (auto unicast = adapter->FirstUnicastAddress; unicast != nullptr; unicast = unicast->Next) {
-            if (unicast->Address.lpSockaddr->sa_family != AF_INET) continue;
-
-            auto sa = (struct sockaddr_in*)unicast->Address.lpSockaddr;
-            char ip[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &sa->sin_addr, ip, sizeof(ip));
-
-            uint32_t ipAddr = ntohl(sa->sin_addr.s_addr);
-            uint32_t prefixLength = static_cast<uint32_t>(unicast->OnLinkPrefixLength);
-            
-            // Only process /30 subnets
-            if (prefixLength != 30) continue;
-
-            // For /30, we have 4 addresses: .0 (network), .1 (primary), .2 (secondary), .3 (broadcast)
-            // Extract the /30 network base
-            uint32_t mask = (~0U << (32 - prefixLength));
-            uint32_t network = ipAddr & mask;
-            
-            // Primary node gets .1, secondary gets .2
-            uint32_t local_addr = network | 0x01;
-            uint32_t remote_addr = network | 0x02;
-            
-            struct in_addr local_in_addr, remote_in_addr;
-            local_in_addr.s_addr = htonl(local_addr);
-            remote_in_addr.s_addr = htonl(remote_addr);
-            
-            char local_ip[INET_ADDRSTRLEN];
-            char remote_ip[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &local_in_addr, local_ip, sizeof(local_ip));
-            inet_ntop(AF_INET, &remote_in_addr, remote_ip, sizeof(remote_ip));
-            
-            result[0] = local_ip;
-            result[1] = remote_ip;
-            
-            break;
-        }
-        
-        if (result[0] != "") break;
+    
+    // Calculate partner address
+    uint32_t partner_addr;
+    if (host_addr == 0x01) {
+        partner_addr = network | 0x02;  // Partner is .2
+    } else if (host_addr == 0x02) {
+        partner_addr = network | 0x01;  // Partner is .1
+    } else {
+        return "";
     }
-
-    free(adapters);
-
-#else
-    // Unix/Linux implementation using getifaddrs
-    struct ifaddrs *ifaddr = nullptr;
-    if (getifaddrs(&ifaddr) == -1) {
-        std::cerr << "getifaddrs failed: " << strerror(errno) << std::endl;
-        return result;
-    }
-
-    for (auto ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
-        if (ifa->ifa_addr == nullptr) continue;
-        if (ifa->ifa_addr->sa_family != AF_INET) continue;
-        
-        if (!is_thunderbolt_interface(ifa->ifa_name)) continue;
-        if (!(ifa->ifa_flags & IFF_UP)) continue;
-
-        char ip[INET_ADDRSTRLEN];
-        auto sa = (struct sockaddr_in*)ifa->ifa_addr;
-        inet_ntop(AF_INET, &sa->sin_addr, ip, sizeof(ip));
-
-        // Get netmask from interface flags
-        uint32_t prefixLength = 30; // Thunderbolt links use /30 subnets
-        
-        uint32_t ipAddr = ntohl(sa->sin_addr.s_addr);
-        uint32_t mask = (prefixLength == 0) ? 0U : (~0U << (32 - prefixLength));
-        uint32_t network = ipAddr & mask;
-        
-        // For /30: .0=network, .1=primary, .2=secondary, .3=broadcast
-        uint32_t local_addr = network | 0x01;
-        uint32_t remote_addr = network | 0x02;
-        
-        struct in_addr local_in_addr, remote_in_addr;
-        local_in_addr.s_addr = htonl(local_addr);
-        remote_in_addr.s_addr = htonl(remote_addr);
-        
-        char local_ip[INET_ADDRSTRLEN];
-        char remote_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &local_in_addr, local_ip, sizeof(local_ip));
-        inet_ntop(AF_INET, &remote_in_addr, remote_ip, sizeof(remote_ip));
-        
-        result[0] = local_ip;
-        result[1] = remote_ip;
-        
-        break;
-    }
-
-    freeifaddrs(ifaddr);
-#endif
-
-    return result;
+    
+    // Convert back to IP string
+    struct in_addr addr;
+    addr.s_addr = htonl(partner_addr);
+    char partner_ip[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &addr, partner_ip, sizeof(partner_ip));
+    
+    return std::string(partner_ip);
 }
 
 std::vector<ThunderboltLink> scan_links() {
@@ -232,20 +132,41 @@ std::vector<ThunderboltLink> scan_links() {
                 uint32_t mask = (~0U << (32 - prefixLength));
                 uint32_t network = ipAddr & mask;
                 
-                uint32_t local_addr = network | 0x01;
-                uint32_t remote_addr = network | 0x02;
+                // For /30: .0=network, .1=primary, .2=secondary, .3=broadcast
+                // Determine which address we have (1 or 2) and set partner accordingly
+                uint32_t host_addr = ipAddr & 0x03;  // Extract last 2 bits
+                uint32_t local_addr, remote_addr;
+                
+                if (host_addr == 0x01) {
+                    local_addr = network | 0x01;
+                    remote_addr = network | 0x02;
+                } else if (host_addr == 0x02) {
+                    local_addr = network | 0x02;
+                    remote_addr = network | 0x01;
+                } else {
+                    // Not a valid host address in /30 subnet, skip
+                    continue;
+                }
                 
                 struct in_addr local_in_addr, remote_in_addr;
                 local_in_addr.s_addr = htonl(local_addr);
                 remote_in_addr.s_addr = htonl(remote_addr);
                 
                 char local_ip_buf[INET_ADDRSTRLEN];
-                char remote_ip_buf[INET_ADDRSTRLEN];
-                inet_ntop(AF_INET, &local_in_addr, local_ip_buf, sizeof(local_ip_buf));
-                inet_ntop(AF_INET, &remote_in_addr, remote_ip_buf, sizeof(remote_ip_buf));
+                char ip[INET_ADDRSTRLEN];
+                inet_ntop(AF_INET, &sa->sin_addr, ip, sizeof(ip));
                 
-                local_ip = local_ip_buf;
-                remote_ip = remote_ip_buf;
+                uint32_t ipAddr = ntohl(sa->sin_addr.s_addr);
+                
+                // Use the shared helper to calculate partner IP
+                std::string remote_ip = calculate_partner_ip(ipAddr);
+                
+                if (remote_ip.empty()) {
+                    // Not a valid host address in /30 subnet, skip
+                    continue;
+                }
+                
+                local_ip = ip;  // local_ip is the interface IP we found
                 break;
             }
         }
@@ -305,29 +226,20 @@ std::vector<ThunderboltLink> scan_links() {
         auto sa = (struct sockaddr_in*)ifa->ifa_addr;
         inet_ntop(AF_INET, &sa->sin_addr, ip, sizeof(ip));
 
-        // For Thunderbolt links, assume /30 subnet
-        uint32_t prefixLength = 30;
-        
         uint32_t ipAddr = ntohl(sa->sin_addr.s_addr);
-        uint32_t mask = (~0U << (32 - prefixLength));
-        uint32_t network = ipAddr & mask;
         
-        // For /30: .0=network, .1=primary, .2=secondary, .3=broadcast
-        uint32_t local_addr = network | 0x01;
-        uint32_t remote_addr = network | 0x02;
+        // Use the shared helper to calculate partner IP
+        std::string remote_ip = calculate_partner_ip(ipAddr);
         
-        struct in_addr local_in_addr, remote_in_addr;
-        local_in_addr.s_addr = htonl(local_addr);
-        remote_in_addr.s_addr = htonl(remote_addr);
+        if (remote_ip.empty()) {
+            // Not a valid host address in /30 subnet, skip
+            std::cerr << "Interface " << interface_name << " has invalid /30 host address, skipping" << std::endl;
+            continue;
+        }
         
-        char local_ip[INET_ADDRSTRLEN];
-        char remote_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &local_in_addr, local_ip, sizeof(local_ip));
-        inet_ntop(AF_INET, &remote_in_addr, remote_ip, sizeof(remote_ip));
-
         ThunderboltLink link;
         link.interface_name = interface_name;
-        link.local_ip = local_ip;
+        link.local_ip = ip;  // local_ip is the interface IP we found
         link.remote_ip = remote_ip;
         link.port_base = 13306;  // Default RPC server port
         links.push_back(link);

@@ -22,6 +22,7 @@
 #include "upgradable_http_server.h"
 #include "websocket_server.h"
 #include "lemon/utils/network_beacon.h"
+#include "lemon/backends/rpc_manager.h"
 
 namespace lemon {
 
@@ -111,6 +112,12 @@ private:
     // Backend management endpoint handlers
     void handle_install(const httplib::Request& req, httplib::Response& res);
     void handle_uninstall(const httplib::Request& req, httplib::Response& res);
+
+    // Lemonbolts distributed inference endpoint handlers
+    void handle_lemonbolts_start_rpc(const httplib::Request& req, httplib::Response& res);
+    void handle_lemonbolts_stop_rpc(const httplib::Request& req, httplib::Response& res);
+    void handle_lemonbolts_status(const httplib::Request& req, httplib::Response& res);
+    void handle_lemonbolts_links(const httplib::Request& req, httplib::Response& res);
 
     // Enrich recipes JSON with release_url, download_filename, version from BackendManager
     void enrich_recipes(json& recipes);
@@ -227,6 +234,9 @@ private:
     std::unique_ptr<ModelManager> model_manager_;
     std::unique_ptr<BackendManager> backend_manager_;
     std::unique_ptr<WebSocketServer> websocket_server_;
+    
+    // RPC manager for distributed inference across Thunderbolt links
+    std::unique_ptr<backends::RPCManager> rpc_manager_;
 
     std::mutex downloads_mutex_;
     std::map<std::string, std::shared_ptr<DownloadJob>> download_jobs_;

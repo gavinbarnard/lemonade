@@ -231,6 +231,30 @@ std::string RuntimeConfig::rocm_channel_for_recipe(const std::string& recipe) co
     return channel;
 }
 
+std::string RuntimeConfig::lemonbolts_secondary_node() const {
+    std::shared_lock lock(mutex_);
+    if (config_.contains("lemonbolts") && config_["lemonbolts"].is_object()) {
+        return config_["lemonbolts"].value("secondary_node", "");
+    }
+    return "";
+}
+
+int RuntimeConfig::lemonbolts_rpc_port_base() const {
+    std::shared_lock lock(mutex_);
+    if (config_.contains("lemonbolts") && config_["lemonbolts"].is_object()) {
+        return config_["lemonbolts"].value("rpc_port_base", 13306);
+    }
+    return 13306;
+}
+
+json RuntimeConfig::lemonbolts_links() const {
+    std::shared_lock lock(mutex_);
+    if (config_.contains("lemonbolts") && config_["lemonbolts"].is_object()) {
+        return config_["lemonbolts"].value("links", json::array());
+    }
+    return json::array();
+}
+
 json RuntimeConfig::backend_config(const std::string& backend_name) const {
     std::shared_lock lock(mutex_);
     if (config_.contains(backend_name) && config_[backend_name].is_object()) {

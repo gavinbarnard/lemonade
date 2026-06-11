@@ -40,6 +40,11 @@ public:
     std::string rocm_channel() const;
     std::string rocm_channel_for_recipe(const std::string& recipe) const;
 
+    // Lemonbolts distributed inference settings
+    std::string lemonbolts_secondary_node() const;
+    int lemonbolts_rpc_port_base() const;
+    json lemonbolts_links() const;
+
     // Backend settings (nested)
     json backend_config(const std::string& backend_name) const;
     std::string backend_string(const std::string& backend, const std::string& key) const;

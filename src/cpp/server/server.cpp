@@ -30,6 +30,7 @@
 #include <cmath>
 #include <set>
 #include <lemon/utils/aixlog.hpp>
+#include <lemon/thunderbolt_utils.h>
 
 #ifdef _WIN32
     #include <windows.h>
@@ -211,6 +212,16 @@ Server::Server(std::shared_ptr<RuntimeConfig> config, const std::string& cache_d
     router_ = std::make_unique<Router>(config_.get(),
                                        model_manager_.get(),
                                        backend_manager_.get());
+
+    // Initialize RPC manager for Lemonbolts distributed inference
+    // The secondary node endpoint is configured via config.json lemonbolts.secondary_node
+    std::string secondary_node = config_->lemonbolts_secondary_node();
+    if (!secondary_node.empty()) {
+        rpc_manager_ = std::make_unique<backends::RPCManager>(secondary_node);
+        LOG(INFO, "Server") << "Lemonbolts RPC manager initialized with secondary: " << secondary_node << std::endl;
+    } else {
+        LOG(DEBUG, "Server") << "Lemonbolts not configured (no secondary node)" << std::endl;
+    }
 
     LOG(DEBUG, "Server") << "Debug logging enabled - subprocess output will be visible" << std::endl;
 
@@ -578,6 +589,23 @@ void Server::setup_routes(httplib::Server &web_server) {
 
     register_post("uninstall", [this](const httplib::Request& req, httplib::Response& res) {
         handle_uninstall(req, res);
+    });
+
+    // Lemonbolts distributed inference endpoints
+    register_post("lemonbolts/start-rpc", [this](const httplib::Request& req, httplib::Response& res) {
+        handle_lemonbolts_start_rpc(req, res);
+    });
+
+    register_post("lemonbolts/stop-rpc", [this](const httplib::Request& req, httplib::Response& res) {
+        handle_lemonbolts_stop_rpc(req, res);
+    });
+
+    register_get("lemonbolts/status", [this](const httplib::Request& req, httplib::Response& res) {
+        handle_lemonbolts_status(req, res);
+    });
+
+    register_get("lemonbolts/links", [this](const httplib::Request& req, httplib::Response& res) {
+        handle_lemonbolts_links(req, res);
     });
 
     // System endpoints
@@ -5053,6 +5081,179 @@ void Server::handle_uninstall(const httplib::Request& req, httplib::Response& re
         nlohmann::json error = {{"error", e.what()}};
         res.set_content(error.dump(), "application/json");
     }
+}
+
+// ============================================================
+// Lemonbolts distributed inference endpoint handlers
+// ============================================================
+
+void Server::handle_lemonbolts_start_rpc(const httplib::Request& req, httplib::Response& res) {
+    // Check if RPC manager is configured
+    if (!rpc_manager_) {
+        res.status = 503;
+        json error = {
+            {"error", "Lemonbolts not configured"},
+            {"message", "RPC manager not initialized"}
+        };
+        res.set_content(error.dump(), "application/json");
+        return;
+    }
+    
+    // Parse request body
+    json request;
+    try {
+        request = json::parse(req.body);
+    } catch (const json::parse_error& e) {
+        res.status = 400;
+        json error = {
+            {"error", "Invalid request body"},
+            {"message", e.what()}
+        };
+        res.set_content(error.dump(), "application/json");
+        return;
+    }
+    
+    // Extract Thunderbolt link information from request
+    std::vector<thunderbolt::ThunderboltLink> links;
+    
+    // Support both single link and array of links
+    if (request.contains("local_ip") && request.contains("remote_ip")) {
+        // Single link format
+        thunderbolt::ThunderboltLink link;
+        link.local_ip = request.value("local_ip", "");
+        link.remote_ip = request.value("remote_ip", "");
+        link.port_base = request.value("port_base", 13306);
+        
+        // Get interface name from IP (infer from /30 subnet)
+        // For now, use a default interface name
+        link.interface_name = "tb0";
+        
+        links.push_back(link);
+    } else if (request.contains("links") && request["links"].is_array()) {
+        // Array of links format
+        for (const auto& link_json : request["links"]) {
+            if (!link_json.contains("local_ip") || !link_json.contains("remote_ip")) {
+                continue;
+            }
+            
+            thunderbolt::ThunderboltLink link;
+            link.local_ip = link_json.value("local_ip", "");
+            link.remote_ip = link_json.value("remote_ip", "");
+            link.port_base = link_json.value("port_base", 13306);
+            link.interface_name = link_json.value("interface_name", "tb0");
+            
+            links.push_back(link);
+        }
+    } else {
+        res.status = 400;
+        json error = {
+            {"error", "Invalid request format"},
+            {"message", "Expected {local_ip, remote_ip, port_base} or {links: [...]}"}
+        };
+        res.set_content(error.dump(), "application/json");
+        return;
+    }
+    
+    // Signal secondary node to start RPC servers
+    bool success = rpc_manager_->signal_secondary_to_start(links);
+    
+    if (success) {
+        res.status = 200;
+        json response = {
+            {"status", "success"},
+            {"message", "RPC servers started on secondary node"},
+            {"ports", rpc_manager_->get_rpc_endpoints()}
+        };
+        res.set_content(response.dump(), "application/json");
+    } else {
+        res.status = 500;
+        json error = {
+            {"error", "Failed to start RPC servers"},
+            {"message", "Check secondary node connectivity and rpc-server installation"}
+        };
+        res.set_content(error.dump(), "application/json");
+    }
+}
+
+void Server::handle_lemonbolts_stop_rpc(const httplib::Request& req, httplib::Response& res) {
+    // Check if RPC manager is configured
+    if (!rpc_manager_) {
+        res.status = 503;
+        json error = {
+            {"error", "Lemonbolts not configured"},
+            {"message", "RPC manager not initialized"}
+        };
+        res.set_content(error.dump(), "application/json");
+        return;
+    }
+    
+    // Parse request body (optional - may contain port to stop specific server)
+    json request;
+    try {
+        if (!req.body.empty()) {
+            request = json::parse(req.body);
+        }
+    } catch (const json::parse_error& e) {
+        res.status = 400;
+        json error = {
+            {"error", "Invalid request body"},
+            {"message", e.what()}
+        };
+        res.set_content(error.dump(), "application/json");
+        return;
+    }
+    
+    // Stop RPC servers
+    rpc_manager_->stop_rpc_servers();
+    
+    res.status = 200;
+    json response = {
+        {"status", "success"},
+        {"message", "RPC servers stopped on secondary node"}
+    };
+    res.set_content(response.dump(), "application/json");
+}
+
+void Server::handle_lemonbolts_status(const httplib::Request& req, httplib::Response& res) {
+    json response;
+    
+    if (!rpc_manager_) {
+        response = {
+            {"status", "not_configured"},
+            {"message", "Lemonbolts not configured"}
+        };
+    } else {
+        response = {
+            {"status", rpc_manager_->has_active_servers() ? "active" : "idle"},
+            {"secondary_endpoint", rpc_manager_->get_secondary_endpoint()},
+            {"rpc_endpoints", rpc_manager_->get_rpc_endpoints()}
+        };
+    }
+    
+    res.status = 200;
+    res.set_content(response.dump(), "application/json");
+}
+
+void Server::handle_lemonbolts_links(const httplib::Request& req, httplib::Response& res) {
+    // Scan for Thunderbolt links
+    std::vector<thunderbolt::ThunderboltLink> links = thunderbolt::scan_links();
+    
+    json response = {
+        {"status", "success"},
+        {"links", json::array()}
+    };
+    
+    for (const auto& link : links) {
+        response["links"].push_back({
+            {"interface_name", link.interface_name},
+            {"local_ip", link.local_ip},
+            {"remote_ip", link.remote_ip},
+            {"port_base", link.port_base}
+        });
+    }
+    
+    res.status = 200;
+    res.set_content(response.dump(), "application/json");
 }
 
 void Server::enrich_recipes(json& recipes) {

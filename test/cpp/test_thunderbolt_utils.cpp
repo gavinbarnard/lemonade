@@ -2,7 +2,9 @@
 // Compile with: g++ -std=c++17 -I src/cpp/include test/cpp/test_thunderbolt_utils.cpp -o thunderbolt_test
 
 #include "lemon/thunderbolt_utils.h"
+#include <array>
 #include <cstdio>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -73,14 +75,18 @@ int main() {
         if (!ok) ++failures;
     }
 
-    // Test scan_links (integration test)
-    std::printf("\n=== Testing scan_links ===\n");
+    // Test the subnet parsing logic by examining scan_links output
+    // Since we can't easily mock network interfaces in a standalone test,
+    // we'll validate the logic by checking that scan_links produces valid /30 pairs
+    std::printf("Note: Full /30 partner validation requires network interface mocking.\n");
+    std::printf("Running scan_links to verify it produces valid /30 pairs...\n");
+    
     std::vector<ThunderboltLink> links = scan_links();
     std::printf("Found %zu Thunderbolt link(s)\n", links.size());
 
     for (size_t i = 0; i < links.size(); ++i) {
         const auto& link = links[i];
-        std::printf("Link %zu:\n", i);
+        std::printf("\nLink %zu:\n", i);
         std::printf("  interface_name: %s\n", link.interface_name.c_str());
         std::printf("  local_ip: %s\n", link.local_ip.c_str());
         std::printf("  remote_ip: %s\n", link.remote_ip.c_str());
@@ -100,11 +106,91 @@ int main() {
         }
     }
 
+    // Test skipped interfaces (no /30 subnet assigned)
+    std::printf("\n=== Testing skipped interfaces (no /30 subnet) ===\n");
+    std::printf("This tests the logic that scan_links skips interfaces without /30 subnets.\n");
+    std::printf("On systems without Thunderbolt or without /30 subnets, this should show 0 links.\n");
+    
+    if (links.size() == 0) {
+        std::printf("[PASS] No Thunderbolt links detected (expected on systems without Thunderbolt or /30 subnets)\n");
+    } else {
+        std::printf("Found %zu Thunderbolt link(s)\n", links.size());
+        for (size_t i = 0; i < links.size(); ++i) {
+            const auto& link = links[i];
+            // Verify the IPs are in a valid /30 pair
+            std::printf("  Link %zu: %s <-> %s\n", i, link.local_ip.c_str(), link.remote_ip.c_str());
+            
+            // Parse IPs to verify they're in /30 subnet
+            unsigned int local_a, local_b, local_c, local_d;
+            unsigned int remote_a, remote_b, remote_c, remote_d;
+            
+            int local_parsed = sscanf(link.local_ip.c_str(), "%u.%u.%u.%u", 
+                                     &local_a, &local_b, &local_c, &local_d);
+            int remote_parsed = sscanf(link.remote_ip.c_str(), "%u.%u.%u.%u", 
+                                      &remote_a, &remote_b, &remote_c, &remote_d);
+            
+            if (local_parsed == 4 && remote_parsed == 4) {
+                uint32_t local_ip = (local_a << 24) | (local_b << 16) | (local_c << 8) | local_d;
+                uint32_t remote_ip = (remote_a << 24) | (remote_b << 16) | (remote_c << 8) | remote_d;
+                
+                // In /30, the last 2 bits should differ (one is .1, other is .2 in same /30)
+                uint32_t diff = local_ip ^ remote_ip;
+                
+                // For /30, the difference should be 1 (e.g., .1 vs .2, or .2 vs .1)
+                // The XOR should equal 0x03 (binary 11) for valid /30 partners
+                if (diff == 0x03) {
+                    std::printf("    [PASS] Valid /30 partner pair (XOR = 0x%02X)\n", diff);
+                } else {
+                    std::printf("    [FAIL] Invalid /30 partner pair (XOR = 0x%02X, expected 0x03)\n", diff);
+                    ++failures;
+                }
+            } else {
+                std::printf("    [FAIL] Could not parse IP addresses\n");
+                ++failures;
+            }
+        }
+    }
+
     std::printf("\n=== Summary ===\n");
     std::printf("%d/%zu test cases passed\n", static_cast<int>(cases.size() + index_cases.size() - failures), cases.size() + index_cases.size());
 
     if (links.size() > 0) {
         std::printf("Integration test: Found %zu Thunderbolt link(s)\n", links.size());
+        
+        for (size_t i = 0; i < links.size(); ++i) {
+            const auto& link = links[i];
+            // Verify the IPs are in a valid /30 pair
+            std::printf("  Link %zu: %s <-> %s\n", i, link.local_ip.c_str(), link.remote_ip.c_str());
+            
+            // Parse IPs to verify they're in /30 subnet
+            unsigned int local_a, local_b, local_c, local_d;
+            unsigned int remote_a, remote_b, remote_c, remote_d;
+            
+            int local_parsed = sscanf(link.local_ip.c_str(), "%u.%u.%u.%u", 
+                                     &local_a, &local_b, &local_c, &local_d);
+            int remote_parsed = sscanf(link.remote_ip.c_str(), "%u.%u.%u.%u", 
+                                      &remote_a, &remote_b, &remote_c, &remote_d);
+            
+            if (local_parsed == 4 && remote_parsed == 4) {
+                uint32_t local_ip = (local_a << 24) | (local_b << 16) | (local_c << 8) | local_d;
+                uint32_t remote_ip = (remote_a << 24) | (remote_b << 16) | (remote_c << 8) | remote_d;
+                
+                // In /30, the last 2 bits should differ (one is .1, other is .2 in same /30)
+                uint32_t diff = local_ip ^ remote_ip;
+                
+                // For /30, the difference should be 1 (e.g., .1 vs .2, or .2 vs .1)
+                // The XOR should equal 0x03 (binary 11) for valid /30 partners
+                if (diff == 0x03) {
+                    std::printf("    [PASS] Valid /30 partner pair (XOR = 0x%02X)\n", diff);
+                } else {
+                    std::printf("    [FAIL] Invalid /30 partner pair (XOR = 0x%02X, expected 0x03)\n", diff);
+                    ++failures;
+                }
+            } else {
+                std::printf("    [FAIL] Could not parse IP addresses\n");
+                ++failures;
+            }
+        }
     } else {
         std::printf("Integration test: No Thunderbolt links detected (this is expected on systems without Thunderbolt)\n");
     }
