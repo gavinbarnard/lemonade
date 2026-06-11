@@ -23,14 +23,14 @@ private:
 
 ### 2. Implement rpc_manager.cpp
 - [ ] HTTP client implementation for secondary communication
-- [ ] `/internal/start-rpc` endpoint implementation
-- [ ] `/internal/stop-rpc` endpoint implementation
+- [ ] `/api/v1/lemonbolts/start-rpc` endpoint implementation
+- [ ] `/api/v1/lemonbolts/stop-rpc` endpoint implementation
 - [ ] Health check and confirmation handling
 - [ ] Error handling and retry logic
 
 ### 3. Secondary Node Support
-- [ ] Implement `/internal/start-rpc` endpoint in lemond
-- [ ] Implement `/internal/stop-rpc` endpoint in lemond
+- [ ] Implement `/api/v1/lemonbolts/start-rpc` endpoint in lemond
+- [ ] Implement `/api/v1/lemonbolts/stop-rpc` endpoint in lemond
 - [ ] RPC server launch/stop subprocess management
 
 ### 4. RPC Server Path Discovery

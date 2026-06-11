@@ -16,14 +16,14 @@
 ## Implementation
 - [ ] `rpc_manager.cpp` created
 - [ ] HTTP client implemented
-- [ ] `/internal/start-rpc` endpoint implemented
-- [ ] `/internal/stop-rpc` endpoint implemented
+- [ ] `/api/v1/lemonbolts/start-rpc` endpoint implemented
+- [ ] `/api/v1/lemonbolts/stop-rpc` endpoint implemented
 - [ ] Health check implemented
 - [ ] Error handling implemented
 
 ## Secondary Node
-- [ ] `/internal/start-rpc` endpoint in lemond
-- [ ] `/internal/stop-rpc` endpoint in lemond
+- [ ] `/api/v1/lemonbolts/start-rpc` endpoint in lemond
+- [ ] `/api/v1/lemonbolts/stop-rpc` endpoint in lemond
 - [ ] RPC server subprocess management
 
 ## Testing

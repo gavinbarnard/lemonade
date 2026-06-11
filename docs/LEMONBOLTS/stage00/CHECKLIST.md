@@ -5,11 +5,6 @@
 
 ---
 
-## Git Branch Setup
-- [ ] Create staging branch `grb/lemonbolts`
-- [ ] Push branch to remote repository
-- [ ] Configure local development environment
-
 ## Codebase Review
 - [ ] `src/cpp/include/lemon/llamacpp_server.h` reviewed
 - [ ] `src/cpp/server/router.cpp` reviewed

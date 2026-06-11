@@ -199,3 +199,8 @@ These MUST be maintained in all changes:
 - UI/frontend changes are handled by core maintainers only
 - Python formatting with Black is required
 - PRs trigger CI for linting, formatting, and integration tests
+
+## Git management
+
+- Do not use git add, or git commit
+- Do not attempt to manage the git lifecycle of the project

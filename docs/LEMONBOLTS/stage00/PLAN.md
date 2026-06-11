@@ -6,12 +6,7 @@
 
 ## Tasks
 
-### 1. Git Branch Setup
-- [ ] Create staging branch `grb/lemonbolts`
-- [ ] Push branch to remote repository
-- [ ] Configure local development environment
-
-### 2. Codebase Review
+### 1. Codebase Review
 Review the following files to understand existing patterns:
 - [ ] `src/cpp/include/lemon/llamacpp_server.h` - LlamaCppServer implementation
 - [ ] `src/cpp/server/router.cpp` - Router backend factory
@@ -20,18 +15,18 @@ Review the following files to understand existing patterns:
 - [ ] `src/cpp/resources/server_models.json` - Model definitions
 - [ ] `src/cpp/resources/backend_versions.json` - Backend versions
 
-### 3. Identify Reusable Components
+### 2. Identify Reusable Components
 - [ ] Find network interface scanning utilities
 - [ ] Find HTTP client patterns for inter-node communication
 - [ ] Find subprocess management patterns
 - [ ] Find configuration loading patterns
 
-### 4. Documentation Review
+### 3. Documentation Review
 - [ ] Review `docs/api/lemonade.md` for API endpoints
 - [ ] Review `docs/api/llamacpp.md` for llama.cpp backend
 - [ ] Review existing Thunderbolt networking documentation
 
-### 5. Create Implementation Files
+### 4. Create Implementation Files
 - [ ] Create `src/cpp/include/lemon/thunderbolt_utils.h`
 - [ ] Create `src/cpp/include/lemon/rpc_manager.h`
 - [ ] Create `src/cpp/include/lemon/backends/lemonbolts_server.h`
@@ -40,7 +35,6 @@ Review the following files to understand existing patterns:
 
 ## Deliverables
 
-- [ ] Staging branch created
 - [ ] Codebase review notes documented
 - [ ] Reusable components identified
 - [ ] Implementation files created

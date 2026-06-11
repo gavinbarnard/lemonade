@@ -66,5 +66,11 @@
     "args": "",
     "cpu_args": "",
     "cpu_bin": "builtin"
+  },
+  "lemonbolts": {
+    "enabled": false,
+    "secondary_node": "",
+    "rpc_port_base": 13306,
+    "links": []
   }
 }

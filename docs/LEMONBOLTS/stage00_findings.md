@@ -1,7 +1,6 @@
 # Stage 00: Setup & Discovery - Findings
 
-**Date:** 2026-06-11  
-**Branch:** `grb/lemonbolts` ✓
+**Date:** 2026-06-11
 
 ---
 
@@ -47,7 +46,7 @@ std::unique_ptr<WrappedServer> Router::create_backend_server(const ModelInfo& mo
 ```
 
 **Reusability for Lemonbolts:**
-- Add `else if (model_info.recipe == "lemonbolts")` branch
+- Add `else if (model_info.recipe == "lemonbolts")` case
 - Follow same pattern as other backends
 - May need custom initialization (like RyzenAI)
 
@@ -150,7 +149,7 @@ public:
 | Component | Reusability | Notes |
 |-----------|-------------|-------|
 | `WrappedServer` | High | Base class for `LemonboltsServer` |
-| `Router::create_backend_server()` | Medium | Add Lemonbolts branch |
+| `Router::create_backend_server()` | Medium | Add Lemonbolts case |
 | `BackendSpec` | Medium | Define lemonbolts backend spec |
 | `RecipeOptions` | High | Store Lemonbolts config |
 | `ConfigFile` | High | Add lemonbolts section |
@@ -248,7 +247,7 @@ Add:
 
 ## Notes
 
-- Branch `grb/lemonbolts` already exists and is active ✓
-- No existing Lemonbolts code found (clean slate) ✓
-- All core patterns understood ✓
+- Branch `grb/lemonbolts` already exists and is active
+- No existing Lemonbolts code found (clean slate) 
+- All core patterns understood 
 - Ready to implement Stage 01: Network Utilities

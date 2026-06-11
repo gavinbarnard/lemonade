@@ -1,7 +1,6 @@
 # Lemonbolts: Multi-Node LLM Inference with Thunderbolt
 
 **Status:** Draft Implementation Plan  
-**Target Branch:** `grb/lemonbolts`  
 **Date:** 2026-06-11
 
 ---
@@ -131,11 +130,17 @@ bool is_thunderbolt_interface(const std::string& interface_name);
 
 **Approach:**
 - Primary `lemond` uses `lemonade config get lemonbolts.pairnode` to discover secondary node
-- Primary sends HTTP POST to secondary's `/internal/start-rpc` endpoint
+- Primary sends HTTP POST to secondary's Lemonbolts API endpoints:
+  - `POST /api/v1/lemonbolts/start-rpc`
+  - `POST /api/v0/lemonbolts/start-rpc`
+  - `POST /v1/lemonbolts/start-rpc`
+  - `POST /v0/lemonbolts/start-rpc`
 - Secondary `lemond` receives request and launches `rpc-server` instances
 - Primary waits for confirmation before starting llama-server
 
 **Implementation:**
+
+**RPC Manager Class:**
 ```cpp
 // New utility: src/cpp/include/lemon/rpc_manager.h
 namespace lemon {
@@ -145,10 +150,12 @@ class RPCManager {
 public:
     RPCManager(const std::string& secondary_endpoint);  // Format: "192.168.1.100:13305"
     
-    // Signal secondary lemond to start rpc-servers
+    // Signal secondary lemond to start rpc-servers via Lemonbolts API
+    // Uses quad-prefix: /api/v1/lemonbolts/start-rpc, /api/v0/lemonbolts/start-rpc, etc.
     bool signal_secondary_to_start(const std::vector<thunderbolt::ThunderboltLink>& links);
     
-    // Stop all rpc-server instances
+    // Signal secondary lemond to stop rpc-servers
+    // Uses quad-prefix: /api/v1/lemonbolts/stop-rpc, /api/v0/lemonbolts/stop-rpc, etc.
     void stop_rpc_servers();
     
     // Get list of active rpc-server endpoints
@@ -224,7 +231,7 @@ private:
    - Build `--rpc` argument from all links
    - Calculate and apply `--tensor-split` based on link count
 3. On secondary:
-   - Listen for `/internal/start-rpc` signal from primary
+   - Listen for Lemonbolts API `/api/v1/lemonbolts/start-rpc` signal from primary
    - Launch rpc-server instances on all Thunderbolt links
    - Return confirmation to primary
    - Skip RPC/tensor-split configuration (only llama-server runs on primary)
